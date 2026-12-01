@@ -8,6 +8,7 @@ Object.assign(process.env, {
   SESSION_TTL_HOURS: "1",
   LINE_CHANNEL_SECRET: "test-line-channel-secret",
   LINE_CHANNEL_ACCESS_TOKEN: "test-line-access-token",
+  DEEPSEEK_API_KEY: "test-deepseek-key",
   STORAGE_DIR: "./storage",
   IMAGE_RETENTION_DAYS: "30",
 });

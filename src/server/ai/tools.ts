@@ -17,6 +17,7 @@ import {
 } from "../food-logs";
 import { createGoal, getCurrentGoal } from "../goals";
 import { confidenceLevels, mealTypes } from "../validation";
+import { searchWeb } from "./search";
 import type { ToolSpec } from "./provider";
 
 const mealTypeSchema = z.enum(["breakfast", "lunch", "dinner", "snack"]);
@@ -64,6 +65,14 @@ const toolSchemas = {
   }),
   get_daily_summary: z.object({ date: z.string().optional() }),
   get_weight_history: z.object({ days: z.number().int().min(1).max(90).optional() }),
+  lookup_product_nutrition: z
+    .object({
+      query: z.string().min(1).max(128).optional(),
+      barcode: z.string().regex(/^\d{8,14}$/).optional(),
+    })
+    .refine((value) => Boolean(value.query || value.barcode), {
+      message: "query or barcode is required",
+    }),
 };
 
 export type ToolName = keyof typeof toolSchemas;
@@ -212,6 +221,28 @@ export const toolSpecs: ToolSpec[] = [
       parameters: {
         type: "object",
         properties: { days: { type: "integer", minimum: 1, maximum: 90 } },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "lookup_product_nutrition",
+      description:
+        "Search the live web with DeepSeek Search for a packaged product, barcode, nutrition facts, or any food question you cannot answer confidently. Use this before estimating when the user names a specific product/brand, sends a barcode, or asks about values you are not sure of. Results include titles, URLs, summaries and page excerpts.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "Search query (max 128 chars), e.g. 'โภชนาการ แลคตาซอย นมถั่วเหลือง'. Optional when barcode is provided.",
+          },
+          barcode: {
+            type: "string",
+            description: "EAN/UPC barcode digits (8-14). Optional.",
+          },
+        },
       },
     },
   },
@@ -499,6 +530,30 @@ async function runTool(
           weight: row.weight,
           recordedAt: row.recordedAt.toISOString(),
         })),
+      };
+    }
+
+    case "lookup_product_nutrition": {
+      const input = args as z.infer<typeof toolSchemas.lookup_product_nutrition>;
+      const query =
+        input.query?.trim() || `โภชนาการ บาร์โค้ด ${input.barcode ?? ""}`.trim();
+      const results = await searchWeb(query);
+      return {
+        ok: true,
+        source: "DeepSeek Search",
+        query,
+        results: results.map((result) => ({
+          title: result.title,
+          url: result.url,
+          summary: result.summary,
+          content: result.content,
+          siteName: result.siteName,
+          date: result.date,
+        })),
+        note:
+          results.length === 0
+            ? "ไม่พบผลค้นหาหรือยังไม่ได้ตั้งค่า DEEPSEEK_API_KEY ให้ประมาณจากความรู้ทั่วไปหรือฉลากในรูป และใส่ confidence ต่ำ พร้อมบอกว่าเป็นค่าประมาณ"
+            : "อ่าน summary/content แล้วดึงค่าต่อหนึ่งหน่วยบริโภคหรือต่อ 100 กรัม คำนวณตามปริมาณจริง และอ้างอิงชื่อเว็บหรือ URL สั้น ๆ ในคำตอบ",
       };
     }
 

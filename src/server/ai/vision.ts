@@ -21,6 +21,8 @@ export type VisionItem = z.infer<typeof itemSchema>;
 const SYSTEM_PROMPT = [
   "You are a nutrition assistant that reads Thai food photos.",
   "Identify each distinct food or drink visible in the image and estimate the portion.",
+  "If a nutrition label (ตารางโภชนาการ) is visible, read the values per serving and use them instead of guessing.",
+  "If a packaged product name or brand is visible, include the full product name.",
   "Estimate calories, protein, carbohydrates, and fat for the portion shown.",
   "Use confidence low when the portion or ingredients are unclear.",
   "If there is no food in the image, return an empty items array.",
@@ -28,7 +30,9 @@ const SYSTEM_PROMPT = [
 
 const USER_PROMPT = [
   "อ่านรูปนี้แล้วตอบเป็น JSON เท่านั้น ห้ามมีข้อความอื่นหรือ markdown",
-  'รูปแบบ: {"items":[{"foodName":"ชื่ออาหารภาษาไทย","portionDescription":"ปริมาณ เช่น 1 จาน","calories":450,"protein":18,"carbohydrates":55,"fat":16,"confidence":"low|medium|high"}]}',
+  'รูปแบบ: {"items":[{"foodName":"ชื่ออาหารหรือสินค้า","portionDescription":"ปริมาณ เช่น 1 จาน/1 ซอง","calories":450,"protein":18,"carbohydrates":55,"fat":16,"confidence":"low|medium|high"}]}',
+  "ถ้าเห็นฉลากโภชนาการ ให้อ่านค่าต่อหนึ่งหน่วยบริโภคและใช้ค่านั้น",
+  "ถ้าเป็นสินค้าบรรจุภัณฑ์ ให้ใส่ชื่อสินค้าและแบรนด์ให้ครบตามที่เห็น",
   "รวมรายการอาหารที่เห็นไม่เกิน 5 รายการ ถ้าไม่ใช่อาหารให้ตอบ {\"items\":[]}",
   "ตัวเลขต้องเป็น number ไม่ใช่ string และเป็นค่าประมาณสำหรับปริมาณที่เห็น",
 ].join("\n");

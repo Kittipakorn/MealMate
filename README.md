@@ -36,9 +36,10 @@ There is no Python service and no separate API container.
 - Users and conversations created on first contact; LINE display names fetched.
 - Text and image messages persisted; replies sent through the Reply API.
 - DeepSeek agent (text + vision) with tool calling: logs food from Thai text,
-  reads food photos with `deepseek-flash`, edits or soft-deletes entries after
-  confirmation, sets versioned goals, records weight, and answers daily-summary
-  questions in Thai.
+  reads food photos and nutrition labels with `deepseek-flash`, looks up packaged
+  products by name or barcode with DeepSeek Search, edits or soft-deletes entries
+  after confirmation, sets versioned goals, records weight, and answers
+  daily-summary questions in Thai.
 - Food images downloaded, format-sniffed, and stored under
   `storage/food-images/<user>/`; retention command included.
 - Dashboard: overview with today's totals and a 7-day chart, food-log CRUD with
@@ -47,9 +48,10 @@ There is no Python service and no separate API container.
 - Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
   cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 54 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
-  handler, the allowlist, image analysis, LINE text formatting, Flex cards, and
-  the AI agent/tools against a real Postgres-compatible engine.
+- 57 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+  handler, the allowlist, image analysis, LINE text formatting, Flex cards,
+  DeepSeek Search, and the AI agent/tools against a real Postgres-compatible
+  engine.
 
 ## What is deliberately not built yet
 
@@ -330,7 +332,7 @@ A named-tunnel example is at `infrastructure/cloudflared/config.example.yml`.
 | `DEEPSEEK_BASE_URL` | OpenAI-compatible endpoint, default `https://api.deepseek.com`. |
 | `DEEPSEEK_MODEL` | Text agent model, default `deepseek-flash`. |
 | `VISION_MODEL` | Multimodal model for food photos, default `deepseek-flash`. |
-| `AI_TIMEOUT_MS` | Per-request timeout for the text agent, default 25000. |
+| `AI_TIMEOUT_MS` | Per-request timeout for the text agent and DeepSeek Search, default 25000. |
 | `VISION_TIMEOUT_MS` | Per-request timeout for photo analysis, default 45000. |
 | `STORAGE_DIR` | Image root. Compose fixes it at `/data`; only relevant outside Docker. |
 | `IMAGE_RETENTION_DAYS` | Default window for `make prune`. |
@@ -406,17 +408,29 @@ shows a small setup notice and nothing else changes. In Docker these variables
 are passed through by `infrastructure/docker-compose.yml`.
 
 Tools the agent can call: `search_food_logs`, `log_food`, `update_food_log`,
-`delete_food_log`, `set_goal`, `log_weight`, `get_daily_summary`, and
-`get_weight_history`. Every tool is scoped to the LINE user who sent the
-message; ids and user ids from the model are validated with Zod and ownership
-checks. Deletes are soft deletes, and the system prompt requires the bot to
-search and ask for confirmation before calling `delete_food_log`.
+`delete_food_log`, `set_goal`, `log_weight`, `get_daily_summary`,
+`get_weight_history`, and `lookup_product_nutrition`. Every tool is scoped to
+the LINE user who sent the message; ids and user ids from the model are
+validated with Zod and ownership checks. Deletes are soft deletes, and the
+system prompt requires the bot to search and ask for confirmation before calling
+`delete_food_log`.
+
+Packaged products: when the user names a brand/product or sends a barcode, the
+agent calls `lookup_product_nutrition`, which uses DeepSeek's standalone Search
+API (`POST /v1/tools/search`) with the same `DEEPSEEK_API_KEY` — no extra
+provider, key, or env. Results carry titles, URLs, summaries, and page excerpts;
+the model extracts per-serving or per-100g values, scales them to the portion,
+cites the source briefly, and estimates with low confidence when nothing useful
+is found. Standalone search requests are billed by DeepSeek per request, on top
+of token usage.
 
 Photos: the webhook downloads and stores the image, sniffs its real format, and
-sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. The model returns up
-to five Thai food items with estimated calories and macros; the bot saves them
-as food logs (linked to the stored image) and replies with a per-item and total
-summary. HEIC photos are stored but not analyzed; the bot asks for JPG/PNG.
+sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. The prompt also tells
+the model to read a visible nutrition label (per serving) and to keep the full
+packaged-product name. The model returns up to five items with estimated
+calories and macros; the bot saves them as food logs (linked to the stored
+image) and replies with a per-item and total summary. HEIC photos are stored but
+not analyzed; the bot asks for JPG/PNG.
 Estimates are marked with a confidence level and can be corrected through the
 normal chat tools or the dashboard. Successful photo analyses reply as a LINE
 Flex card (item list, macros, total calories, and a “ดูสรุปวันนี้” button) with a
@@ -434,7 +448,8 @@ per row, bold/heading markers are removed, and blank lines are kept between
 sections. Failures fall back to a short Thai apology and never fabricate a saved
 entry.
 
-Text and food photos are sent to DeepSeek's API for inference. Other dashboard
+Text and food photos are sent to DeepSeek's API for inference. Product names and
+barcodes are sent to DeepSeek Search when the lookup tool is used. Other dashboard
 data stays on the host.
 
 ## Security model
