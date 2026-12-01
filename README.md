@@ -232,8 +232,13 @@ cd mealmate
 
 # Copy .env from the first machine over a secure channel (AirDrop, 1Password,
 # scp). Never commit it and never paste it into an issue.
-make up
+make deploy
 ```
+
+`make deploy` mirrors the beyondlab-ai deploy script: it pulls the current
+branch, rebuilds the image, starts the stack, and waits until the app container
+reports `healthy`. On failure it prints the last 100 log lines instead of
+leaving you with a half-started stack.
 
 Moving existing data to the host:
 
@@ -247,7 +252,9 @@ Moving existing data to the host:
 4. Point the Cloudflare tunnel hostname at `http://localhost:8899` on the new
    machine; the LINE webhook URL does not change.
 
-After pulling updates later: `git pull && make up` (Compose rebuilds the image).
+After pulling updates later: `make deploy`. It refuses to pull when tracked
+files have local changes; use `make deploy ARGS=--skip-pull` to rebuild the
+current checkout.
 
 ## Hosting pattern (Docker + Cloudflare Tunnel)
 
@@ -266,15 +273,29 @@ One hostname covers the dashboard, API, and webhook.
 
 ### Central cloudflared (host or existing container)
 
+Like beyondlab-ai, the tunnel is managed on the host and shared by the projects
+on the Mac mini; Compose does not run cloudflared.
+
 | Hostname | cloudflared on the Mac | cloudflared in Docker |
 | --- | --- | --- |
-| `mealmate.<domain>` | `http://localhost:8899` | `http://host.docker.internal:8899` |
+| `mealmate.kittipakorn.com` | `http://localhost:8899` | `http://host.docker.internal:8899` |
 
-With the default `MEALMATE_BIND=127.0.0.1`, a central cloudflared running in
-another container may not reach the port. Either run cloudflared on the host, or
-set `MEALMATE_BIND=0.0.0.0` and rely on the macOS firewall plus Cloudflare Access.
+Add a public hostname to the existing tunnel (the one already serving
+`api.kittipakorn.com`):
 
-Webhook URL: `https://mealmate.<domain>/webhook`
+1. Cloudflare Zero Trust → **Networks → Tunnels** → open that tunnel →
+   **Public hostname → Add a public hostname**.
+2. Subdomain `mealmate`, domain `kittipakorn.com` (or your own domain).
+3. Service type **HTTP**, URL `localhost:8899` when cloudflared runs on the Mac.
+   If cloudflared runs in a container, use `host.docker.internal:8899` and set
+   `MEALMATE_BIND=0.0.0.0` in `.env`.
+4. Save. Cloudflare creates the DNS record; check
+   `curl https://mealmate.kittipakorn.com/api/v1/health`.
+5. Register `https://mealmate.kittipakorn.com/webhook` in the LINE console.
+
+Nothing is published on the router. With the default `MEALMATE_BIND=127.0.0.1`,
+a central cloudflared running in another container may not reach the port, so
+either run cloudflared on the host or change the bind as above.
 
 A named-tunnel example is at `infrastructure/cloudflared/config.example.yml`.
 

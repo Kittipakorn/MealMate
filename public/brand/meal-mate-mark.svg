@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MealMate">
+  <rect width="512" height="512" rx="128" fill="#E2622F"/>
+  <g stroke="#FFF7EE" stroke-width="22" stroke-linecap="round" fill="none">
+    <path d="M152 300h208"/>
+    <path d="M152 300a104 104 0 0 0 208 0"/>
+    <path d="M256 300v-86"/>
+  </g>
+  <path d="M256 214c4-44 38-70 82-72-2 44-36 70-82 72Z" fill="#FFF7EE"/>
+  <path d="M256 248c-38 0-64-24-72-60 40-2 68 24 72 60Z" fill="#FFF7EE"/>
+</svg>

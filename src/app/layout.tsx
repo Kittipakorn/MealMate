@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Anuphan, Trirong } from "next/font/google";
 
 import "./globals.css";
@@ -22,6 +22,22 @@ export const metadata: Metadata = {
     template: "%s · MealMate",
   },
   description: "แดชบอร์ดติดตามโภชนาการและน้ำหนักของ MealMate",
+  icons: {
+    icon: [
+      { url: "/brand/meal-mate-mark.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  openGraph: {
+    title: "MealMate — ผู้ช่วยโภชนาการ",
+    description: "แดชบอร์ดติดตามโภชนาการและน้ำหนักของ MealMate",
+    images: ["/brand/meal-mate-icon.png"],
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#E2622F",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

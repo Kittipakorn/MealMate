@@ -8,7 +8,7 @@ DEV_ENV = NODE_ENV=development DATABASE_URL=pglite://./data/pglite \
 	DASHBOARD_PASSCODE=$(DEV_PASSCODE) SESSION_SECRET=$(DEV_SESSION_SECRET) \
 	STORAGE_DIR=./storage
 
-.PHONY: help install dev test typecheck db-generate host-init host-start host-backup up down logs ps migrate backup restore prune
+.PHONY: help install dev test typecheck db-generate host-init host-start host-backup deploy up down logs ps migrate backup restore prune
 
 help:
 	@echo "MealMate"
@@ -20,6 +20,7 @@ help:
 	@echo "  make host-init     create local Postgres database + roles (no Docker)"
 	@echo "  make host-start    migrate and run the app on the host (no Docker)"
 	@echo "  make host-backup   pg_dump the local database to BACKUP_DIR_HOST"
+	@echo "  make deploy        pull, rebuild, and wait for the Docker app to be healthy"
 	@echo "  make up            start the Docker stack (app + postgres + backup)"
 	@echo "  make down          stop the Docker stack"
 	@echo "  make logs          tail all container logs"
@@ -54,6 +55,10 @@ host-start:
 
 host-backup:
 	sh scripts/backup-host.sh
+
+deploy:
+	mkdir -p data/postgres storage/food-images infrastructure/backups
+	sh scripts/deploy-docker.sh $(ARGS)
 
 up:
 	mkdir -p data/postgres storage/food-images infrastructure/backups
