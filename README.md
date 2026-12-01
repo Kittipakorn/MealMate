@@ -18,7 +18,7 @@ Tunnel. Thai-first interface and Thai-first bot voice.
 
 Next.js 16 (App Router + Route Handlers) · React 19 · TypeScript · Tailwind CSS 4 ·
 Drizzle ORM · PostgreSQL 16 · PGlite for local dev · `jose` sessions ·
-`@line/bot-sdk` · Vitest.
+`@line/bot-sdk` · `sharp` for photo downscaling · Vitest.
 
 There is no Python service and no separate API container.
 
@@ -48,10 +48,10 @@ There is no Python service and no separate API container.
 - Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
   cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 57 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
-  handler, the allowlist, image analysis, LINE text formatting, Flex cards,
-  DeepSeek Search, and the AI agent/tools against a real Postgres-compatible
-  engine.
+- 61 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+  handler, the allowlist, image analysis and downscaling, LINE text formatting,
+  Flex cards, DeepSeek Search, and the AI agent/tools against a real
+  Postgres-compatible engine.
 
 ## What is deliberately not built yet
 
@@ -425,7 +425,11 @@ is found. Standalone search requests are billed by DeepSeek per request, on top
 of token usage.
 
 Photos: the webhook downloads and stores the image, sniffs its real format, and
-sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. The prompt also tells
+sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. Before the request,
+`sharp` rotates and downscales the copy to at most 1280 px and re-encodes it as a
+small JPEG, so multi-megabyte phone photos do not time out; the original file on
+disk is untouched. LINE downloads have a 45-second cap, and an unreadable image
+over 6 MB gets a polite fallback instead of a stalled job. The prompt also tells
 the model to read a visible nutrition label (per serving) and to keep the full
 packaged-product name. The model returns up to five items with estimated
 calories and macros; the bot saves them as food logs (linked to the stored

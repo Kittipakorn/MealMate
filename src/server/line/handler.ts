@@ -20,6 +20,7 @@ import { defaultMealType } from "@/lib/date";
 import { AGENT_FALLBACK, runFoodAgent } from "../ai/agent";
 import type { ChatProvider } from "../ai/provider";
 import { analyzeFoodImage, type VisionItem } from "../ai/vision";
+import { prepareVisionImage } from "../ai/image";
 import { createFoodLog } from "../food-logs";
 import type { LineClientLike } from "./client";
 import { buildFoodAnalysisCard, buildDailySummaryCard, type FlexCard } from "./flex";
@@ -241,35 +242,40 @@ async function handleImage(
     replyText = copy.IMAGE_RECEIVED;
   } else {
     const mimeType = detectImageMime(data);
-    if (!mimeType || mimeType === "image/heic") {
-      replyText = copy.IMAGE_HEIC;
+    if (!mimeType) {
+      replyText = copy.IMAGE_UNSUPPORTED;
     } else {
-      const items = await analyzeFoodImage(deps.vision, { data, mimeType });
-      if (items === null) {
-        replyText = copy.IMAGE_ANALYSIS_FAILED;
-      } else if (items.length === 0) {
-        replyText = copy.IMAGE_NO_FOOD;
+      const prepared = await prepareVisionImage(data, mimeType);
+      if (!prepared) {
+        replyText = mimeType === "image/heic" ? copy.IMAGE_HEIC : copy.IMAGE_TOO_LARGE;
       } else {
-        const eatenAt = eventTime(event);
-        const mealType = defaultMealType(eatenAt);
-        for (const item of items) {
-          await createFoodLog(tx, {
-            userId: user.id,
-            foodName: item.foodName,
-            portionDescription: item.portionDescription ?? null,
-            calories: item.calories,
-            protein: item.protein,
-            carbohydrates: item.carbohydrates,
-            fat: item.fat,
-            mealType,
-            confidence: item.confidence,
-            eatenAt,
-            createdBy: "line",
-            imagePath: relativePath,
-          });
+        const items = await analyzeFoodImage(deps.vision, prepared);
+        if (items === null) {
+          replyText = copy.IMAGE_ANALYSIS_FAILED;
+        } else if (items.length === 0) {
+          replyText = copy.IMAGE_NO_FOOD;
+        } else {
+          const eatenAt = eventTime(event);
+          const mealType = defaultMealType(eatenAt);
+          for (const item of items) {
+            await createFoodLog(tx, {
+              userId: user.id,
+              foodName: item.foodName,
+              portionDescription: item.portionDescription ?? null,
+              calories: item.calories,
+              protein: item.protein,
+              carbohydrates: item.carbohydrates,
+              fat: item.fat,
+              mealType,
+              confidence: item.confidence,
+              eatenAt,
+              createdBy: "line",
+              imagePath: relativePath,
+            });
+          }
+          replyText = imageAnalysisReply(items);
+          flex = buildFoodAnalysisCard({ items, eatenAt, mealType });
         }
-        replyText = imageAnalysisReply(items);
-        flex = buildFoodAnalysisCard({ items, eatenAt, mealType });
       }
     }
   }

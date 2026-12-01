@@ -43,7 +43,7 @@ const USER_PROMPT = [
  */
 export async function analyzeFoodImage(
   provider: ChatProvider,
-  image: { data: Buffer; mimeType: string },
+  image: { data: Buffer; mimeType: string; detail?: "low" | "high" },
 ): Promise<VisionItem[] | null> {
   const dataUrl = `data:${image.mimeType};base64,${image.data.toString("base64")}`;
   const messages: ChatMessage[] = [
@@ -52,7 +52,10 @@ export async function analyzeFoodImage(
       role: "user",
       content: [
         { type: "text", text: USER_PROMPT },
-        { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+        {
+          type: "image_url",
+          image_url: { url: dataUrl, detail: image.detail ?? "high" },
+        },
       ],
     },
   ];

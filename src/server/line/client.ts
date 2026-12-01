@@ -5,6 +5,7 @@ import { LineBotClient } from "@line/bot-sdk";
 import { getEnv } from "../env";
 
 const TEXT_LIMIT = 5000;
+const DOWNLOAD_TIMEOUT_MS = 45_000;
 
 export interface LineClientLike {
   replyText(replyToken: string, text: string): Promise<void>;
@@ -68,8 +69,30 @@ export function createLineClient(): LineClientLike {
     },
 
     async getMessageContent(messageId) {
-      const stream = await client.getMessageContent(messageId);
-      return readableToBuffer(stream);
+      return withTimeout(
+        (async () => {
+          const stream = await client.getMessageContent(messageId);
+          return readableToBuffer(stream);
+        })(),
+        DOWNLOAD_TIMEOUT_MS,
+        `image download timed out after ${DOWNLOAD_TIMEOUT_MS}ms`,
+      );
     },
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }

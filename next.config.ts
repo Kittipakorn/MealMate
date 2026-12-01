@@ -38,7 +38,7 @@ const privatePages = ["/", "/food-log", "/goals", "/weight", "/insights", "/logi
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  serverExternalPackages: ["pg", "@electric-sql/pglite"],
+  serverExternalPackages: ["pg", "@electric-sql/pglite", "sharp"],
   async headers() {
     return [
       {
