@@ -11,10 +11,15 @@ const envSchema = z.object({
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(720),
   LINE_CHANNEL_ACCESS_TOKEN: z.string().default(""),
   LINE_CHANNEL_SECRET: z.string().default(""),
+  LINE_ALLOWED_USER_IDS: z.string().default(""),
+  DEEPSEEK_API_KEY: z.string().default(""),
+  DEEPSEEK_BASE_URL: z.string().url().default("https://api.deepseek.com"),
+  DEEPSEEK_MODEL: z.string().default("deepseek-chat"),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
   STORAGE_DIR: z.string().default("./storage"),
   IMAGE_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
-  APP_VERSION: z.string().default("0.3.0"),
+  APP_VERSION: z.string().default("0.4.0"),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -46,6 +51,20 @@ export function lineConfigured(): boolean {
   return Boolean(env.LINE_CHANNEL_ACCESS_TOKEN && env.LINE_CHANNEL_SECRET);
 }
 
+/** LINE user ids allowed to talk to the bot. Empty means "no allowlist". */
+export function lineAllowedUserIds(): Set<string> {
+  return new Set(
+    getEnv()
+      .LINE_ALLOWED_USER_IDS.split(/[\s,]+/)
+      .map((value) => value.trim())
+      .filter(Boolean),
+  );
+}
+
+export function aiConfigured(): boolean {
+  return Boolean(getEnv().DEEPSEEK_API_KEY);
+}
+
 export function storageRoot(): string {
   return path.resolve(/* turbopackIgnore: true */ process.cwd(), getEnv().STORAGE_DIR);
 }
@@ -74,6 +93,16 @@ export async function assertStartupConfig(): Promise<void> {
   if (!lineConfigured()) {
     console.warn(
       "[mealmate] LINE credentials are missing — /api/v1/line/webhook will return 503",
+    );
+  } else if (lineAllowedUserIds().size === 0) {
+    console.warn(
+      "[mealmate] LINE_ALLOWED_USER_IDS is empty — any LINE user who adds the bot can use it",
+    );
+  }
+
+  if (!aiConfigured()) {
+    console.warn(
+      "[mealmate] DEEPSEEK_API_KEY is missing — LINE text messages use static replies",
     );
   }
 

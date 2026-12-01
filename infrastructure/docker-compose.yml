@@ -31,6 +31,7 @@ services:
     environment:
       NODE_ENV: production
       TZ: ${TZ:-Asia/Bangkok}
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://mealmate.kittipakorn.com}
       HOME: /tmp
       STORAGE_DIR: /data
       # Runtime role: SELECT/INSERT/UPDATE on app tables only (no DDL, no DELETE).
@@ -43,6 +44,11 @@ services:
       SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-720}
       LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-}
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
+      LINE_ALLOWED_USER_IDS: ${LINE_ALLOWED_USER_IDS:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-25000}
       IMAGE_RETENTION_DAYS: ${IMAGE_RETENTION_DAYS:-30}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
     depends_on:

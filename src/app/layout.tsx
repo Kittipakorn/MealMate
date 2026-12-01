@@ -17,6 +17,7 @@ const display = Trirong({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:8899"),
   title: {
     default: "MealMate — ผู้ช่วยโภชนาการ",
     template: "%s · MealMate",

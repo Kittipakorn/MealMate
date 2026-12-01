@@ -15,6 +15,8 @@ import {
   UnsupportedImageTypeError,
   saveLineImage,
 } from "../storage/images";
+import { AGENT_FALLBACK, runFoodAgent } from "../ai/agent";
+import type { ChatProvider } from "../ai/provider";
 import type { LineClientLike } from "./client";
 import * as copy from "./messages";
 import { eventDedupeKey, type ParsedLineEvent } from "./webhook";
@@ -23,6 +25,7 @@ export type LineHandlerDeps = {
   client: LineClientLike;
   storageDir: string;
   maxUploadBytes: number;
+  ai?: ChatProvider | null;
 };
 
 type Reply = { token: string; text: string };
@@ -138,6 +141,24 @@ async function handleMessage(
       return null;
     }
     await addMessage(tx, conversation.id, "user", text);
+
+    if (deps.ai) {
+      try {
+        const replyText = await runFoodAgent({
+          db: tx,
+          user,
+          conversationId: conversation.id,
+          provider: deps.ai,
+        });
+        await addMessage(tx, conversation.id, "assistant", replyText);
+        return replyFor(event, replyText);
+      } catch (error) {
+        console.error("[line] AI agent failed", error);
+        await addMessage(tx, conversation.id, "assistant", AGENT_FALLBACK);
+        return replyFor(event, AGENT_FALLBACK);
+      }
+    }
+
     await addMessage(tx, conversation.id, "assistant", copy.PHASE_THREE_TEXT_REPLY);
     return replyFor(event, copy.PHASE_THREE_TEXT_REPLY);
   }

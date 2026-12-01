@@ -8,6 +8,8 @@ import * as schema from "./schema";
 
 export type Database = NodePgDatabase<typeof schema>;
 export type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** Services accept either the pool or an open transaction. */
+export type DbExecutor = Database | DbTransaction;
 
 const globalForDb = globalThis as typeof globalThis & {
   __mealmateDb?: Promise<Database>;

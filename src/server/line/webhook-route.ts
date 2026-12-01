@@ -1,9 +1,12 @@
 import { validateSignature } from "@line/bot-sdk";
+import { after } from "next/server";
 
+import { createChatProvider } from "../ai/provider";
 import { webhookLimiter } from "../auth/rate-limit";
 import { getDb } from "../db/client";
-import { getEnv, lineConfigured } from "../env";
+import { getEnv, lineAllowedUserIds, lineConfigured } from "../env";
 import { BodyTooLargeError, clientIp, readBodyWithLimit } from "../http";
+import { filterAllowedLineEvents } from "./access";
 import { createLineClient } from "./client";
 import { handleLineEvents } from "./handler";
 import { WebhookParseError, parseWebhook } from "./webhook";
@@ -57,14 +60,37 @@ export async function handleLineWebhookRequest(request: Request): Promise<Respon
     throw error;
   }
 
-  if (events.length > 0) {
+  const { allowed: permitted, blocked } = filterAllowedLineEvents(
+    events,
+    lineAllowedUserIds(),
+  );
+  if (blocked > 0) {
+    console.warn(`[line] ignored ${blocked} event(s) from unlisted users or groups`);
+  }
+
+  if (permitted.length > 0) {
     const db = await getDb();
-    const processed = await handleLineEvents(db, events, {
-      client: createLineClient(),
-      storageDir: env.STORAGE_DIR,
-      maxUploadBytes: env.MAX_UPLOAD_BYTES,
-    });
-    console.info(`[line] webhook: ${events.length} event(s), ${processed} processed`);
+    const run = async () => {
+      try {
+        const processed = await handleLineEvents(db, permitted, {
+          client: createLineClient(),
+          storageDir: env.STORAGE_DIR,
+          maxUploadBytes: env.MAX_UPLOAD_BYTES,
+          ai: createChatProvider(),
+        });
+        console.info(`[line] webhook: ${permitted.length} event(s), ${processed} processed`);
+      } catch (error) {
+        console.error("[line] failed to process webhook events", error);
+      }
+    };
+
+    // LINE expects a fast 200. The AI agent can take several seconds, so finish
+    // the work after the response; the reply token stays valid for about a minute.
+    try {
+      after(run);
+    } catch {
+      await run();
+    }
   }
 
   return new Response(null, { status: 200 });

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 import { SESSION_COOKIE, verifySession } from "@/server/auth/session";
 
@@ -13,4 +14,11 @@ export async function getSessionToken(): Promise<string | null> {
 
 export async function isAuthenticated(): Promise<boolean> {
   return verifySession(await getSessionToken());
+}
+
+/** Server actions are public endpoints; check the session inside each one. */
+export async function requireSession(): Promise<void> {
+  if (!(await isAuthenticated())) {
+    redirect("/login");
+  }
 }

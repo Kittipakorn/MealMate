@@ -7,9 +7,10 @@ picture: nutrition, goals, weight, and trends.
 Self-hosted on an Apple Mac mini with Docker Compose, PostgreSQL, and a Cloudflare
 Tunnel. Thai-first interface and Thai-first bot voice.
 
-> **Status: Phase 1–2 complete, now TypeScript-only.**
+> **Status: Phases 1–6 complete, now TypeScript-only.**
 > The app is a single Next.js full-stack service: dashboard, REST API, and LINE
-> webhook share one origin. The AI agent (Phase 3) is next.
+> webhook share one origin. The DeepSeek agent logs food, goals, and weight from
+> Thai text; food-photo analysis is the remaining Phase 7 decision.
 
 ---
 
@@ -34,24 +35,27 @@ There is no Python service and no separate API container.
   (`processed_events.event_id` unique index).
 - Users and conversations created on first contact; LINE display names fetched.
 - Text and image messages persisted; replies sent through the Reply API.
+- DeepSeek agent (text-only) with tool calling: logs food with estimated
+  nutrition, edits or soft-deletes entries after confirmation, sets versioned
+  goals, records weight, and answers daily-summary questions in Thai.
 - Food images downloaded, format-sniffed, and stored under
   `storage/food-images/<user>/`; retention command included.
-- Docker Compose: app, PostgreSQL (data bind-mounted to the host), backup,
-  and optional cloudflared.
+- Dashboard: overview with today's totals and a 7-day chart, food-log CRUD with
+  range and member filters, versioned goals, weight entry with a 30-day chart,
+  and insights (averages, macro split, top foods, weight trend).
+- Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
+  cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 29 Vitest tests covering auth, webhook parsing, dedupe, storage, and the LINE
-  handler against a real Postgres-compatible engine.
+- 38 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+  handler, the allowlist, and the AI agent/tools against a real
+  Postgres-compatible engine.
 
 ## What is deliberately not built yet
 
-- The AI agent and DeepSeek integration (Phase 3).
-- Food log / goals / weight / analytics endpoints and screens (Phases 4–6).
 - Food photo analysis. DeepSeek's public API is text-only, so the vision
   provider decision is still open. Images are stored but not read.
 - Sticker/location/postback handling. Those get a short "not supported" reply.
-
-Until Phase 3 the bot replies to text with a friendly status message. No part of
-this repository fabricates data.
+- Phase 7 operations: uptime monitoring, image backup automation, LINE Login.
 
 ---
 
@@ -87,17 +91,22 @@ there is no CORS and no separate public API hostname.
 
 ```
 src/
-  app/                 App Router pages, login, API routes
-  components/          layout, UI primitives, login form
-  lib/                 server-side auth helpers, formatters
+  app/                 App Router pages, login, API routes, server actions
+  components/          layout, UI primitives, charts, login form
+  lib/                 date/Bangkok helpers, formatters, labels, auth helpers
   server/
+    ai/                DeepSeek provider, agent loop, validated tools
     auth/              session JWT, rate limiter
     db/                Drizzle schema + client (pg / PGlite)
     line/              SDK client, webhook parsing, event handler, Thai copy
     storage/           image save/detect/resolve
+    food-logs.ts       food CRUD, totals, daily series, top foods
+    goals.ts           versioned goals
+    weight.ts          weight entries and trends
+    reports.ts         overview and insights aggregations
   instrumentation.ts   startup config validation + storage dir
 drizzle/               generated SQL migrations (committed)
-scripts/               migrate.mjs, prune-images.mjs
+scripts/               migrate, prune-images, deploy-docker, host runs
 tests/                 Vitest suite (PGlite)
 infrastructure/        compose, backup, cloudflared example
 data/                  host-side runtime data (git-ignored)
@@ -315,6 +324,11 @@ A named-tunnel example is at `infrastructure/cloudflared/config.example.yml`.
 | `SESSION_TTL_HOURS` | Session lifetime, default 720 hours. |
 | `LINE_CHANNEL_ACCESS_TOKEN` | Reply/push API credential. |
 | `LINE_CHANNEL_SECRET` | Verifies `X-Line-Signature`. |
+| `LINE_ALLOWED_USER_IDS` | Comma-separated LINE user ids allowed to use the bot; empty disables the allowlist. |
+| `DEEPSEEK_API_KEY` | Enables the AI agent; empty keeps static replies. |
+| `DEEPSEEK_BASE_URL` | OpenAI-compatible endpoint, default `https://api.deepseek.com`. |
+| `DEEPSEEK_MODEL` | Model name, default `deepseek-chat`. |
+| `AI_TIMEOUT_MS` | Per-request timeout for the AI provider, default 25000. |
 | `STORAGE_DIR` | Image root. Compose fixes it at `/data`; only relevant outside Docker. |
 | `IMAGE_RETENTION_DAYS` | Default window for `make prune`. |
 | `MAX_UPLOAD_BYTES` | Image size limit (10 MB default). |
@@ -341,15 +355,61 @@ Never edit a migration that has already been applied to production.
 
 1. Create a **Messaging API** channel in the LINE Developers Console.
 2. Put the channel secret and long-lived access token into `.env`.
-3. Set the webhook URL to `https://mealmate.<domain>/webhook` (the versioned
+3. Lock the bot to your own LINE account. Find your LINE user id from the
+   database, then add it to `.env`:
+
+   ```bash
+   docker compose -f infrastructure/docker-compose.yml --env-file .env exec postgres \
+     sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+       -c "select line_user_id, display_name from users;"'
+   ```
+
+   ```env
+   LINE_ALLOWED_USER_IDS=U1234567890abcdef...
+   ```
+
+   Separate multiple ids with commas. When this is set, the webhook drops every
+   1:1 message from other users and every group/room event. Leave it empty only
+   for a first test; startup logs a warning when it is empty.
+4. Set the webhook URL to `https://mealmate.<domain>/webhook` (the versioned
    alias `/api/v1/line/webhook` also works).
-4. Enable **Use webhook**; disable LINE's auto-reply and greeting messages.
-5. Click **Verify** — LINE sends an empty event list and the endpoint returns 200.
-6. Add the bot as a friend and send a text message or a photo.
+5. Enable **Use webhook**; disable LINE's auto-reply and greeting messages.
+6. Click **Verify** — LINE sends an empty event list and the endpoint returns 200.
+7. Add the bot as a friend and send a text message or a photo.
 
 Signatures are checked against the raw body. A duplicate `webhookEventId` is a
 no-op because the claim is inserted in the same transaction as the handled
 writes; if handling throws, everything rolls back and a genuine retry works.
+
+## AI assistant (DeepSeek)
+
+The bot uses DeepSeek through its OpenAI-compatible chat-completions API with
+tool calling. Configure it in `.env`:
+
+```env
+DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
+AI_TIMEOUT_MS=25000
+```
+
+Leave `DEEPSEEK_API_KEY` empty to keep the bot on static replies; the dashboard
+shows a small setup notice and nothing else changes. In Docker these variables
+are passed through by `infrastructure/docker-compose.yml`.
+
+Tools the agent can call: `search_food_logs`, `log_food`, `update_food_log`,
+`delete_food_log`, `set_goal`, `log_weight`, `get_daily_summary`, and
+`get_weight_history`. Every tool is scoped to the LINE user who sent the
+message; ids and user ids from the model are validated with Zod and ownership
+checks. Deletes are soft deletes, and the system prompt requires the bot to
+search and ask for confirmation before calling `delete_food_log`.
+
+Limits: the agent loads the last 16 messages, runs at most 4 tool rounds, sends
+a 25-second request timeout, and caps replies at 4,500 characters. Failures
+fall back to a short Thai apology and never fabricate a saved entry.
+
+Text messages are sent to DeepSeek's API for inference; photos and dashboard
+data stay on the host. Photo analysis is not enabled.
 
 ## Security model
 
@@ -379,6 +439,9 @@ own data — not the Mac, other projects, or the PostgreSQL files.
 
 **HTTP surface**
 
+- LINE allowlist: with `LINE_ALLOWED_USER_IDS` set, the webhook ignores every
+  message from other users and all group/room events. Entries are still scoped
+  per LINE user for the AI tools.
 - LINE signature verification, duplicate-event protection, 1 MB webhook cap,
   120 requests/min per IP. Login is JSON-only, 4 KB max, 5 attempts per 5 min.
 - Session JWT in an HttpOnly, SameSite=Lax, Secure cookie; passcode checked with
@@ -474,16 +537,16 @@ migration is verified on every run.
 
 ## Roadmap
 
-- **Phase 3 — AI agent.** DeepSeek chat + tool calling, Thai prompt, conversation
+- **Phase 3 — AI agent. ✅** DeepSeek chat + tool calling, Thai prompt, conversation
   context, validated tool arguments, confirmation before deletes.
-- **Phase 4 — Food management.** Food log CRUD, nutrition aggregation, natural
+- **Phase 4 — Food management. ✅** Food log CRUD, nutrition aggregation, natural
   language create/update/delete.
-- **Phase 5 — Goals and weight.** Versioned goals, weight tracking, summaries.
-- **Phase 6 — Dashboard data.** Overview, food log, goals, weight, insights with
-  Recharts and TanStack Query.
+- **Phase 5 — Goals and weight. ✅** Versioned goals, weight tracking, summaries.
+- **Phase 6 — Dashboard data. ✅** Overview, food log, goals, weight, and insights
+  with dependency-free SVG charts.
 - **Phase 7 — Production hardening.** Monitoring, image backup automation,
   optional LINE Login, and a vision provider decision.
 
-Open decision for Phase 3: which vision model reads food photos. DeepSeek is
-text-only on its public API, so the AI layer will accept a second provider
-without touching the services.
+Open decision for Phase 7: which vision model reads food photos. DeepSeek is
+text-only on its public API, so the AI layer accepts a second provider without
+touching the services.
