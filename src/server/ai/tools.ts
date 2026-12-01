@@ -219,6 +219,33 @@ export const toolSpecs: ToolSpec[] = [
 
 export type ToolResult = Record<string, unknown>;
 
+export type DailySummaryResult = {
+  ok: true;
+  date: string;
+  totals: {
+    calories: number;
+    protein: number;
+    carbohydrates: number;
+    fat: number;
+    entries: number;
+  };
+  entries: Array<{
+    id: string;
+    foodName: string;
+    calories: number;
+    mealType: string;
+    eatenAt: string;
+  }>;
+  goal: {
+    dailyCalories: number;
+    protein: number;
+    carbohydrates: number;
+    fat: number;
+    targetWeight: number | null;
+  } | null;
+  localTime: string;
+};
+
 export async function executeTool(
   db: DbExecutor,
   user: User,

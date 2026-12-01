@@ -22,8 +22,9 @@ import type { ChatProvider } from "../ai/provider";
 import { analyzeFoodImage, type VisionItem } from "../ai/vision";
 import { createFoodLog } from "../food-logs";
 import type { LineClientLike } from "./client";
-import { buildFoodAnalysisCard, type FlexCard } from "./flex";
+import { buildFoodAnalysisCard, buildDailySummaryCard, type FlexCard } from "./flex";
 import * as copy from "./messages";
+import { buildDailySummary, dailySummaryText, isDailySummaryRequest } from "./summary";
 import { eventDedupeKey, type ParsedLineEvent } from "./webhook";
 
 export type LineHandlerDeps = {
@@ -158,16 +159,24 @@ async function handleMessage(
     }
     await addMessage(tx, conversation.id, "user", text);
 
+    if (isDailySummaryRequest(text)) {
+      const summary = await buildDailySummary(tx, user.id);
+      const summaryReply = dailySummaryText(summary);
+      await addMessage(tx, conversation.id, "assistant", summaryReply);
+      return replyFor(event, summaryReply, buildDailySummaryCard(summary));
+    }
+
     if (deps.ai) {
       try {
-        const replyText = await runFoodAgent({
+        const result = await runFoodAgent({
           db: tx,
           user,
           conversationId: conversation.id,
           provider: deps.ai,
         });
-        await addMessage(tx, conversation.id, "assistant", replyText);
-        return replyFor(event, replyText);
+        await addMessage(tx, conversation.id, "assistant", result.text);
+        const flex = result.summary ? buildDailySummaryCard(result.summary) : undefined;
+        return replyFor(event, result.text, flex);
       } catch (error) {
         console.error("[line] AI agent failed", error);
         await addMessage(tx, conversation.id, "assistant", AGENT_FALLBACK);

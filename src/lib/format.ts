@@ -35,3 +35,9 @@ export function initialOf(name: string | null | undefined): string {
   const trimmed = name?.trim();
   return trimmed ? trimmed.charAt(0).toUpperCase() : "?";
 }
+
+const numberFormat = new Intl.NumberFormat("en-US");
+
+export function formatNumber(value: number): string {
+  return numberFormat.format(value);
+}

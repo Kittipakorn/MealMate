@@ -123,4 +123,33 @@ describe("LINE + AI", () => {
     expect(log.userId).toBe(user.id);
     expect(client.replies).toEqual(["บันทึกก๋วยเตี๋ยวเรือให้แล้วครับ"]);
   });
+
+  it("sends a summary flex card without calling the AI", async () => {
+    const [event] = parseWebhook(
+      JSON.stringify({
+        events: [
+          {
+            type: "message",
+            webhookEventId: "evt-summary-1",
+            replyToken: "reply-summary-1",
+            source: { type: "user", userId: "U-SUMMARY" },
+            message: { id: "2", type: "text", text: "สรุปวันนี้" },
+          },
+        ],
+      }),
+    );
+
+    const processed = await handleLineEvents(db, [event], {
+      client,
+      storageDir,
+      maxUploadBytes: 1024,
+      ai: null,
+    });
+
+    expect(processed).toBe(1);
+    expect(client.replies).toHaveLength(0);
+    expect(client.flexes).toHaveLength(1);
+    expect(client.flexes[0].altText).toContain("สรุปวันนี้");
+    expect(client.flexes[0].contents.type).toBe("bubble");
+  });
 });

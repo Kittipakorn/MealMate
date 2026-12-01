@@ -6,7 +6,8 @@ import type { DbExecutor } from "../db/client";
 import { messages } from "../db/schema";
 import type { User } from "../db/schema";
 import type { ChatMessage, ChatProvider } from "./provider";
-import { executeTool, toolSpecs } from "./tools";
+import { formatForLine } from "./format";
+import { executeTool, toolSpecs, type DailySummaryResult } from "./tools";
 
 const MAX_TOOL_ROUNDS = 4;
 const MAX_HISTORY = 16;
@@ -15,23 +16,29 @@ const MAX_REPLY_LENGTH = 4500;
 export const AGENT_FALLBACK =
   "ขอโทษครับ ผมประมวลผลข้อความนี้ไม่สำเร็จ\nลองพิมพ์ใหม่อีกครั้ง หรือบอกชื่ออาหารกับปริมาณให้ชัดขึ้นก็ได้ครับ";
 
+export type AgentResult = {
+  text: string;
+  summary?: DailySummaryResult;
+};
+
 export async function runFoodAgent(options: {
   db: DbExecutor;
   user: User;
   conversationId: string;
   provider: ChatProvider;
-}): Promise<string> {
+}): Promise<AgentResult> {
   const history = await loadHistory(options.db, options.conversationId);
   const conversation: ChatMessage[] = [
     { role: "system", content: systemPrompt(options.user) },
     ...history,
   ];
+  let summary: DailySummaryResult | undefined;
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     const completion = await options.provider.complete(conversation, toolSpecs);
 
     if (completion.toolCalls.length === 0) {
-      return finalText(completion.content);
+      return { text: finalText(completion.content), summary };
     }
 
     conversation.push({
@@ -47,6 +54,9 @@ export async function runFoodAgent(options: {
         call.function.name,
         call.function.arguments,
       );
+      if (call.function.name === "get_daily_summary" && result.ok === true) {
+        summary = result as unknown as DailySummaryResult;
+      }
       conversation.push({
         role: "tool",
         tool_call_id: call.id,
@@ -55,7 +65,7 @@ export async function runFoodAgent(options: {
     }
   }
 
-  return AGENT_FALLBACK;
+  return { text: AGENT_FALLBACK, summary };
 }
 
 async function loadHistory(db: DbExecutor, conversationId: string): Promise<ChatMessage[]> {
@@ -76,11 +86,13 @@ async function loadHistory(db: DbExecutor, conversationId: string): Promise<Chat
 }
 
 function finalText(content: string | null): string {
-  const trimmed = content?.trim();
-  if (!trimmed) {
+  const formatted = formatForLine(content ?? "");
+  if (!formatted) {
     return AGENT_FALLBACK;
   }
-  return trimmed.length > MAX_REPLY_LENGTH ? `${trimmed.slice(0, MAX_REPLY_LENGTH)}…` : trimmed;
+  return formatted.length > MAX_REPLY_LENGTH
+    ? `${formatted.slice(0, MAX_REPLY_LENGTH)}…`
+    : formatted;
 }
 
 function systemPrompt(user: User): string {
@@ -100,7 +112,26 @@ function systemPrompt(user: User): string {
     "- ประมาณอาหารไทยด้วยความรู้ทั่วไป ระบุชัดว่าเป็นค่าประมาณ และใส่ confidence ต่ำถ้าไม่แน่ใจ",
     "- ก่อนลบอาหาร ต้องเรียก search_food_logs เพื่อดูรายการ แล้วถามยืนยันก่อน ห้ามเรียก delete_food_log ในเทิร์นเดียวกับที่ผู้ใช้ขอ",
     "- ใช้ id จากผลลัพธ์ tool เท่านั้น ห้ามเดา id",
-    "- ตอบสั้น กระชับ เหมาะกับ LINE ไม่เกิน 6-8 บรรทัด ไม่ใช้ตาราง markdown",
+    "- เมื่อผู้ใช้ขอสรุปวันนี้หรือถามยอดที่กินไป ให้เรียก get_daily_summary ก่อนตอบเสมอ",
+    "- ตอบสั้น กระชับ เหมาะกับ LINE ไม่เกิน 12 บรรทัด",
     "- ถ้า tool ตอบ error ให้ขอโทษและบอกผู้ใช้สั้น ๆ ว่าลองใหม่อีกครั้ง",
+    "",
+    "รูปแบบข้อความ (สำคัญมาก เพราะ LINE แสดง markdown/ตารางไม่ได้):",
+    "- ใช้ข้อความธรรมดาเท่านั้น ห้ามใช้ ** __ # ตาราง | หรือ LaTeX",
+    "- อาหารแต่ละรายการขึ้นบรรทัดใหม่ ขึ้นต้นด้วย \"• \"",
+    "- เว้นบรรทัดว่างระหว่างกลุ่ม: รายการอาหาร / ยอดรวม / เป้าหมาย",
+    "- ใส่ emoji นำหัวข้อได้เล็กน้อย เช่น 🍽️ 🎯 ไม่ต้องใส่ทุกบรรทัด",
+    "- ตัวอย่างการสรุปวันนี้:",
+    "สรุปวันนี้ครับ 🍽️ (3 รายการ)",
+    "",
+    "• แซนวิชแฮมชีส — 230 kcal",
+    "• ข้าวลาบหมู-หมูย่าง — 390 kcal",
+    "• น้ำวิตามินซีองุ่นมัสแคท — 80 kcal",
+    "",
+    "รวม 700 kcal",
+    "โปรตีน 22 ก. · คาร์บ 109 ก. · ไขมัน 18 ก.",
+    "",
+    "เป้าหมาย 2,300 kcal — เหลืออีก 1,600 kcal",
+    "โปรตีนยังน้อย (เป้า 95 ก.) ควรเพิ่มมื้อโปรตีนอีกครับ 🍳",
   ].join("\n");
 }

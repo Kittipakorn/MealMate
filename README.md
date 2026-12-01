@@ -47,9 +47,9 @@ There is no Python service and no separate API container.
 - Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
   cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 42 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
-  handler, the allowlist, image analysis, and the AI agent/tools against a real
-  Postgres-compatible engine.
+- 54 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+  handler, the allowlist, image analysis, LINE text formatting, Flex cards, and
+  the AI agent/tools against a real Postgres-compatible engine.
 
 ## What is deliberately not built yet
 
@@ -422,10 +422,17 @@ normal chat tools or the dashboard. Successful photo analyses reply as a LINE
 Flex card (item list, macros, total calories, and a “ดูสรุปวันนี้” button) with a
 plain-text fallback if Flex delivery fails.
 
+“สรุปวันนี้”, “สรุปการกินวันนี้”, and similar fixed phrases skip the model and
+render a summary Flex card directly from the database (calories vs goal, macro
+targets, today's entries, and a button to open the food log). This also works
+when `DEEPSEEK_API_KEY` is not configured.
+
 Limits: the agent loads the last 16 messages, runs at most 4 tool rounds, uses a
 25-second text timeout (45 seconds for photos), and caps replies at 4,500
-characters. Failures fall back to a short Thai apology and never fabricate a
-saved entry.
+characters. Replies are flattened for LINE: markdown tables become one bullet
+per row, bold/heading markers are removed, and blank lines are kept between
+sections. Failures fall back to a short Thai apology and never fabricate a saved
+entry.
 
 Text and food photos are sent to DeepSeek's API for inference. Other dashboard
 data stays on the host.

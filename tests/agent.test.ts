@@ -84,14 +84,14 @@ describe("runFoodAgent", () => {
       { content: "บันทึกข้าวผัดหมู 450 kcal ให้แล้วครับ", toolCalls: [] },
     ]);
 
-    const reply = await runFoodAgent({
+    const result = await runFoodAgent({
       db,
       user,
       conversationId: conversation.id,
       provider,
     });
 
-    expect(reply).toContain("บันทึก");
+    expect(result.text).toContain("บันทึก");
     expect(provider.calls).toBe(2);
 
     const [log] = await db.select().from(foodLogs);
@@ -105,14 +105,56 @@ describe("runFoodAgent", () => {
     const { user, conversation } = await seedUser();
     const provider = new ScriptedProvider([{ content: null, toolCalls: [] }]);
 
-    const reply = await runFoodAgent({
+    const result = await runFoodAgent({
       db,
       user,
       conversationId: conversation.id,
       provider,
     });
 
-    expect(reply).toBe(AGENT_FALLBACK);
+    expect(result.text).toBe(AGENT_FALLBACK);
+  });
+
+  it("returns structured summary data when get_daily_summary runs", async () => {
+    const { user, conversation } = await seedUser();
+    await executeTool(
+      db,
+      user,
+      "log_food",
+      JSON.stringify({
+        foodName: "ข้าวผัดหมู",
+        calories: 450,
+        protein: 18,
+        carbohydrates: 55,
+        fat: 16,
+        mealType: "lunch",
+      }),
+    );
+
+    const provider = new ScriptedProvider([
+      {
+        content: null,
+        toolCalls: [
+          {
+            id: "call-summary",
+            type: "function",
+            function: { name: "get_daily_summary", arguments: "{}" },
+          },
+        ],
+      },
+      { content: "สรุปให้แล้วครับ", toolCalls: [] },
+    ]);
+
+    const result = await runFoodAgent({
+      db,
+      user,
+      conversationId: conversation.id,
+      provider,
+    });
+
+    expect(result.text).toBe("สรุปให้แล้วครับ");
+    expect(result.summary?.totals.calories).toBe(450);
+    expect(result.summary?.entries).toHaveLength(1);
   });
 });
 
