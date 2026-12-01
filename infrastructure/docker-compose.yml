@@ -1,0 +1,135 @@
+name: mealmate
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  app:
+    build:
+      context: ..
+    restart: unless-stopped
+    init: true
+    # The image already runs as uid 1001. The root filesystem is read-only;
+    # the only writable host path is ./storage/food-images.
+    # Match the macOS user that owns storage/food-images so the bind mount is
+    # writable. Override for other hosts: MEALMATE_UID / MEALMATE_GID.
+    user: "${MEALMATE_UID:-501}:${MEALMATE_GID:-20}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+      - /app/.next/cache:size=64m,mode=1777,nosuid
+    <<: *hardening
+    pids_limit: 256
+    mem_limit: 768m
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-Asia/Bangkok}
+      HOME: /tmp
+      STORAGE_DIR: /data
+      # Runtime role: SELECT/INSERT/UPDATE on app tables only (no DDL, no DELETE).
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      # Used by entrypoint migrations only, then unset before Next.js starts.
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set MIGRATION_DATABASE_URL in .env}
+      APP_DB_USER: ${APP_DB_USER:-mealmate_app}
+      DASHBOARD_PASSCODE: ${DASHBOARD_PASSCODE:?set DASHBOARD_PASSCODE in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-720}
+      LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-}
+      LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
+      IMAGE_RETENTION_DAYS: ${IMAGE_RETENTION_DAYS:-30}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      # Only the image folder — not the whole storage tree, not the host home.
+      - ../storage/food-images:/data/food-images
+    ports:
+      # Loopback by default. Public traffic arrives through cloudflared.
+      - "${MEALMATE_BIND:-127.0.0.1}:${MEALMATE_APP_PORT:-8899}:3000"
+    networks:
+      - internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /var/run/postgresql:size=16m,mode=1777
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 768m
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGDATA: /var/lib/postgresql/data/pgdata
+      TZ: ${TZ:-Asia/Bangkok}
+      # Two least-privilege roles created by the init script.
+      APP_DB_USER: ${APP_DB_USER:-mealmate_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+      MIGRATION_DB_USER: ${MIGRATION_DB_USER:-mealmate_migrator}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?set MIGRATION_DB_PASSWORD in .env}
+    volumes:
+      # Database files live on the Mac host, outside the container lifecycle.
+      - ../data/postgres:/var/lib/postgresql/data
+      - ./postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    networks:
+      - internal
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    # No ports: PostgreSQL is reachable only from the Docker network.
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    <<: *hardening
+    pids_limit: 64
+    mem_limit: 256m
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      TZ: ${TZ:-Asia/Bangkok}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - ./backup/backup.sh:/usr/local/bin/backup.sh:ro
+      - ./backup/crontab:/usr/local/bin/crontab.txt:ro
+      - ./backup/start.sh:/usr/local/bin/start.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/start.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    logging: *default-logging
+
+networks:
+  internal:
+    driver: bridge

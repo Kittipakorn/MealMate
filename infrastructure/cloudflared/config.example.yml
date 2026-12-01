@@ -1,0 +1,23 @@
+# Example for a locally-managed named tunnel on the Mac
+# (`cloudflared tunnel --config ~/.cloudflared/config.yml run`).
+# If you manage the tunnel in the Zero Trust dashboard instead, configure the
+# public hostname there and you do not need this file.
+#
+# One hostname is enough: the dashboard, REST API, and LINE webhook all share
+# the same Next.js origin. Point it at MEALMATE_APP_PORT (default 8899).
+# Register https://mealmate.example.com/webhook as the LINE webhook URL.
+#
+# cloudflared on the Mac host (Homebrew): use localhost:8899
+# cloudflared in another container:       use host.docker.internal:8899
+#
+# No token is needed here: this file is used by cloudflared on the host,
+# not by the Compose stack.
+
+tunnel: mealmate
+credentials-file: /Users/REPLACE_ME/.cloudflared/REPLACE_TUNNEL_ID.json
+
+ingress:
+  - hostname: mealmate.example.com
+    service: http://localhost:8899
+
+  - service: http_status:404

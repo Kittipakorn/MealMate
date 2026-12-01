@@ -1,0 +1,29 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# node / next
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.npm/
+
+# runtime data (lives on the host, never committed)
+data/*
+!data/.gitkeep
+storage/food-images/*
+!storage/food-images/.gitkeep
+infrastructure/backups/*
+!infrastructure/backups/.gitkeep
+*.log
+
+# os
+.DS_Store
+Thumbs.db
+
+# editors
+.idea/
+.vscode/
