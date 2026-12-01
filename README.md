@@ -426,15 +426,19 @@ of token usage.
 
 Photos: the webhook downloads and stores the image, sniffs its real format, and
 sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. Before the request,
-`sharp` rotates and downscales the copy to at most 1280 px and re-encodes it as a
-small JPEG, so multi-megabyte phone photos do not time out; the original file on
-disk is untouched. LINE downloads have a 45-second cap, and an unreadable image
-over 6 MB gets a polite fallback instead of a stalled job. The prompt also tells
-the model to read a visible nutrition label (per serving) and to keep the full
-packaged-product name. The model returns up to five items with estimated
-calories and macros; the bot saves them as food logs (linked to the stored
-image) and replies with a per-item and total summary. HEIC photos are stored but
-not analyzed; the bot asks for JPG/PNG.
+`sharp` rotates and downscales the copy to at most 1600 px and re-encodes it as a
+small JPEG, so multi-megabyte phone photos still keep label text readable while
+not timing out; the original file on disk is untouched. The prompt tells the
+model to read the ingredient list (ส่วนประกอบ) and additives before trusting the
+front label — for example, chicken 67% plus INS 451/450/316/250 means a sausage,
+not a sauce — and to include a short `basis` with its evidence. That basis is
+shown in the Flex card and text reply. If the nutrition table is covered, the
+model must say so and use low confidence. LINE downloads have a 45-second cap,
+and an unreadable image over 6 MB gets a polite fallback instead of a stalled
+job. The model returns up to five items with estimated calories and macros; the
+bot saves them as food logs (linked to the stored image) and replies with a
+per-item and total summary. HEIC photos are stored but not analyzed; the bot asks
+for JPG/PNG.
 Estimates are marked with a confidence level and can be corrected through the
 normal chat tools or the dashboard. Successful photo analyses reply as a LINE
 Flex card (item list, macros, total calories, and a “ดูสรุปวันนี้” button) with a

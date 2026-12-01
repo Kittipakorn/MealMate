@@ -114,6 +114,7 @@ describe("LINE image analysis", () => {
           carbohydrates: 55,
           fat: 16,
           confidence: "medium",
+          basis: "อ่านส่วนประกอบ: เนื้อไก่ 67%, มี INS 451/450",
         },
         {
           foodName: "น้ำเปล่า",
@@ -144,6 +145,7 @@ describe("LINE image analysis", () => {
     expect(client.flexes[0].altText).toContain("2 รายการ");
     expect(client.flexes[0].altText).toContain("450 kcal");
     expect(client.flexes[0].contents.type).toBe("bubble");
+    expect(JSON.stringify(client.flexes[0].contents)).toContain("INS 451");
   });
 
   it("replies politely when the photo has no food", async () => {

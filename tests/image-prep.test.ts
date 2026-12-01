@@ -23,8 +23,8 @@ describe("prepareVisionImage", () => {
     expect(prepared!.data.length).toBeLessThan(original.length);
 
     const metadata = await sharp(prepared!.data).metadata();
-    expect(metadata.width).toBeLessThanOrEqual(1280);
-    expect(metadata.height).toBeLessThanOrEqual(1280);
+    expect(metadata.width).toBeLessThanOrEqual(1600);
+    expect(metadata.height).toBeLessThanOrEqual(1600);
   });
 
   it("keeps a small image within the dimension limit", async () => {
@@ -42,8 +42,8 @@ describe("prepareVisionImage", () => {
     const prepared = await prepareVisionImage(original, "image/jpeg");
     const metadata = await sharp(prepared!.data).metadata();
 
-    expect(metadata.width).toBeLessThanOrEqual(1280);
-    expect(metadata.height).toBeLessThanOrEqual(1280);
+    expect(metadata.width).toBeLessThanOrEqual(1600);
+    expect(metadata.height).toBeLessThanOrEqual(1600);
   });
 
   it("returns null for HEIC", async () => {

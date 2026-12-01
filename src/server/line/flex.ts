@@ -73,6 +73,17 @@ export function buildFoodAnalysisCard(options: {
               color: MUTED,
               wrap: true,
             },
+            ...(item.basis
+              ? [
+                  {
+                    type: "text",
+                    text: item.basis.slice(0, 180),
+                    size: "xxs",
+                    color: MUTED,
+                    wrap: true,
+                  },
+                ]
+              : []),
           ],
         },
         {

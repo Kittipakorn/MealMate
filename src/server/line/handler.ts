@@ -292,9 +292,10 @@ function eventTime(event: ParsedLineEvent): Date {
 }
 
 function imageAnalysisReply(items: VisionItem[]): string {
-  const lines = items.map((item) => {
+  const lines = items.flatMap((item) => {
     const portion = item.portionDescription ? ` (${item.portionDescription})` : "";
-    return `• ${item.foodName}${portion} — ${Math.round(item.calories)} kcal`;
+    const entry = `• ${item.foodName}${portion} — ${Math.round(item.calories)} kcal`;
+    return item.basis ? [entry, `  ↳ ${item.basis}`] : [entry];
   });
   const total = items.reduce((sum, item) => sum + item.calories, 0);
   return [

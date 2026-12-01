@@ -73,6 +73,7 @@ describe("buildFoodAnalysisCard", () => {
           carbohydrates: 55,
           fat: 16,
           confidence: "medium",
+          basis: "อ่านส่วนประกอบ: เนื้อไก่ 67%, มี INS 451/450",
         },
       ],
       eatenAt: new Date("2026-12-02T05:00:00.000Z"),
@@ -83,6 +84,7 @@ describe("buildFoodAnalysisCard", () => {
     expect(card.altText).toContain("1 รายการ");
     expect(json).toContain("ข้าวผัดหมู");
     expect(json).toContain("450");
+    expect(json).toContain("INS 451");
     expect(json).not.toContain("undefined");
   });
 });

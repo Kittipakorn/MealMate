@@ -6,7 +6,7 @@ export type PreparedVisionImage = {
   detail: "low" | "high";
 };
 
-const MAX_DIMENSION = 1280;
+const MAX_DIMENSION = 1600;
 const MAX_FALLBACK_BYTES = 6 * 1024 * 1024;
 const LARGE_IMAGE_BYTES = 1_500_000;
 
@@ -37,7 +37,7 @@ export async function prepareVisionImage(
         withoutEnlargement: true,
       })
       .flatten({ background: "#ffffff" })
-      .jpeg({ quality: 82, mozjpeg: true })
+      .jpeg({ quality: 85, mozjpeg: true })
       .toBuffer();
 
     const alreadySmall =
