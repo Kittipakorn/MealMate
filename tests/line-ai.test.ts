@@ -16,9 +16,18 @@ import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 class FakeLineClient implements LineClientLike {
   replies: string[] = [];
+  flexes: Array<{ altText: string; contents: Record<string, unknown> }> = [];
 
   async replyText(_token: string, text: string): Promise<void> {
     this.replies.push(text);
+  }
+
+  async replyFlex(
+    _token: string,
+    altText: string,
+    contents: Record<string, unknown>,
+  ): Promise<void> {
+    this.flexes.push({ altText, contents });
   }
 
   async pushText(): Promise<void> {}

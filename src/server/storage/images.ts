@@ -12,6 +12,13 @@ export class ImageTooLargeError extends StorageError {}
 
 type ImageFormat = { extension: string };
 
+const MIME_BY_EXTENSION: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+};
+
 /** LINE's image content API does not return a useful content type, so sniff it. */
 export function detectImageFormat(data: Buffer): ImageFormat | null {
   if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
@@ -40,6 +47,11 @@ export function detectImageFormat(data: Buffer): ImageFormat | null {
     }
   }
   return null;
+}
+
+export function detectImageMime(data: Buffer): string | null {
+  const format = detectImageFormat(data);
+  return format ? (MIME_BY_EXTENSION[format.extension] ?? null) : null;
 }
 
 export async function saveLineImage(input: {

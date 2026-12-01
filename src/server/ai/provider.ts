@@ -6,9 +6,16 @@ export type ToolCall = {
   function: { name: string; arguments: string };
 };
 
+export type ContentPart =
+  | { type: "text"; text: string }
+  | {
+      type: "image_url";
+      image_url: { url: string; detail?: "low" | "high" | "auto" };
+    };
+
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
+  content: string | ContentPart[] | null;
   tool_call_id?: string;
   tool_calls?: ToolCall[];
   name?: string;
@@ -60,8 +67,7 @@ class DeepSeekProvider implements ChatProvider {
         body: JSON.stringify({
           model: this.model,
           messages,
-          tools,
-          tool_choice: "auto",
+          ...(tools.length > 0 ? { tools, tool_choice: "auto" } : {}),
           temperature: 0.2,
           max_tokens: 900,
         }),
@@ -128,5 +134,22 @@ export function createChatProvider(): ChatProvider | null {
     env.DEEPSEEK_BASE_URL,
     env.DEEPSEEK_MODEL,
     env.AI_TIMEOUT_MS,
+  );
+}
+
+/**
+ * Vision requests use the same key and base URL, but a multimodal model.
+ * DeepSeek's 2026 `deepseek-flash` accepts OpenAI-style image_url parts.
+ */
+export function createVisionProvider(): ChatProvider | null {
+  const env = getEnv();
+  if (!env.DEEPSEEK_API_KEY || !env.VISION_MODEL) {
+    return null;
+  }
+  return new DeepSeekProvider(
+    env.DEEPSEEK_API_KEY,
+    env.DEEPSEEK_BASE_URL,
+    env.VISION_MODEL,
+    env.VISION_TIMEOUT_MS,
   );
 }

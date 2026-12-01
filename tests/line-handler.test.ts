@@ -21,6 +21,7 @@ import { createTestDatabase, type TestDatabase } from "./helpers/database";
 
 class FakeLineClient implements LineClientLike {
   replies: Array<{ token: string; text: string }> = [];
+  flexes: Array<{ token: string; altText: string; contents: Record<string, unknown> }> = [];
   pushes: Array<{ to: string; text: string }> = [];
   displayName: string | null = "สมชาย";
   image = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02]);
@@ -32,6 +33,14 @@ class FakeLineClient implements LineClientLike {
       throw new Error("reply failed");
     }
     this.replies.push({ token, text });
+  }
+
+  async replyFlex(
+    token: string,
+    altText: string,
+    contents: Record<string, unknown>,
+  ): Promise<void> {
+    this.flexes.push({ token, altText, contents });
   }
 
   async pushText(to: string, text: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { validateSignature } from "@line/bot-sdk";
 import { after } from "next/server";
 
-import { createChatProvider } from "../ai/provider";
+import { createChatProvider, createVisionProvider } from "../ai/provider";
 import { webhookLimiter } from "../auth/rate-limit";
 import { getDb } from "../db/client";
 import { getEnv, lineAllowedUserIds, lineConfigured } from "../env";
@@ -77,6 +77,7 @@ export async function handleLineWebhookRequest(request: Request): Promise<Respon
           storageDir: env.STORAGE_DIR,
           maxUploadBytes: env.MAX_UPLOAD_BYTES,
           ai: createChatProvider(),
+          vision: createVisionProvider(),
         });
         console.info(`[line] webhook: ${permitted.length} event(s), ${processed} processed`);
       } catch (error) {

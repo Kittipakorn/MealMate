@@ -9,8 +9,8 @@ Tunnel. Thai-first interface and Thai-first bot voice.
 
 > **Status: Phases 1–6 complete, now TypeScript-only.**
 > The app is a single Next.js full-stack service: dashboard, REST API, and LINE
-> webhook share one origin. The DeepSeek agent logs food, goals, and weight from
-> Thai text; food-photo analysis is the remaining Phase 7 decision.
+> webhook share one origin. The DeepSeek `deepseek-flash` agent logs food from
+> Thai text and photos, and manages goals and weight.
 
 ---
 
@@ -35,9 +35,10 @@ There is no Python service and no separate API container.
   (`processed_events.event_id` unique index).
 - Users and conversations created on first contact; LINE display names fetched.
 - Text and image messages persisted; replies sent through the Reply API.
-- DeepSeek agent (text-only) with tool calling: logs food with estimated
-  nutrition, edits or soft-deletes entries after confirmation, sets versioned
-  goals, records weight, and answers daily-summary questions in Thai.
+- DeepSeek agent (text + vision) with tool calling: logs food from Thai text,
+  reads food photos with `deepseek-flash`, edits or soft-deletes entries after
+  confirmation, sets versioned goals, records weight, and answers daily-summary
+  questions in Thai.
 - Food images downloaded, format-sniffed, and stored under
   `storage/food-images/<user>/`; retention command included.
 - Dashboard: overview with today's totals and a 7-day chart, food-log CRUD with
@@ -46,15 +47,15 @@ There is no Python service and no separate API container.
 - Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
   cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 38 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
-  handler, the allowlist, and the AI agent/tools against a real
+- 42 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+  handler, the allowlist, image analysis, and the AI agent/tools against a real
   Postgres-compatible engine.
 
 ## What is deliberately not built yet
 
-- Food photo analysis. DeepSeek's public API is text-only, so the vision
-  provider decision is still open. Images are stored but not read.
 - Sticker/location/postback handling. Those get a short "not supported" reply.
+- HEIC photos are stored but not sent to the vision model; the bot asks for
+  JPG/PNG instead.
 - Phase 7 operations: uptime monitoring, image backup automation, LINE Login.
 
 ---
@@ -327,8 +328,10 @@ A named-tunnel example is at `infrastructure/cloudflared/config.example.yml`.
 | `LINE_ALLOWED_USER_IDS` | Comma-separated LINE user ids allowed to use the bot; empty disables the allowlist. |
 | `DEEPSEEK_API_KEY` | Enables the AI agent; empty keeps static replies. |
 | `DEEPSEEK_BASE_URL` | OpenAI-compatible endpoint, default `https://api.deepseek.com`. |
-| `DEEPSEEK_MODEL` | Model name, default `deepseek-chat`. |
-| `AI_TIMEOUT_MS` | Per-request timeout for the AI provider, default 25000. |
+| `DEEPSEEK_MODEL` | Text agent model, default `deepseek-flash`. |
+| `VISION_MODEL` | Multimodal model for food photos, default `deepseek-flash`. |
+| `AI_TIMEOUT_MS` | Per-request timeout for the text agent, default 25000. |
+| `VISION_TIMEOUT_MS` | Per-request timeout for photo analysis, default 45000. |
 | `STORAGE_DIR` | Image root. Compose fixes it at `/data`; only relevant outside Docker. |
 | `IMAGE_RETENTION_DAYS` | Default window for `make prune`. |
 | `MAX_UPLOAD_BYTES` | Image size limit (10 MB default). |
@@ -383,15 +386,20 @@ writes; if handling throws, everything rolls back and a genuine retry works.
 
 ## AI assistant (DeepSeek)
 
-The bot uses DeepSeek through its OpenAI-compatible chat-completions API with
-tool calling. Configure it in `.env`:
+The bot uses DeepSeek's OpenAI-compatible chat-completions API with tool calling
+and multimodal input. Configure it in `.env`:
 
 ```env
 DEEPSEEK_API_KEY=sk-...
 DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_MODEL=deepseek-flash
+VISION_MODEL=deepseek-flash
 AI_TIMEOUT_MS=25000
 ```
+
+`deepseek-flash` (V4.1-Flash) accepts `image_url` parts, so the same key powers
+text and photo analysis. Set `VISION_MODEL` to a different multimodal model if
+DeepSeek changes IDs again.
 
 Leave `DEEPSEEK_API_KEY` empty to keep the bot on static replies; the dashboard
 shows a small setup notice and nothing else changes. In Docker these variables
@@ -404,12 +412,23 @@ message; ids and user ids from the model are validated with Zod and ownership
 checks. Deletes are soft deletes, and the system prompt requires the bot to
 search and ask for confirmation before calling `delete_food_log`.
 
-Limits: the agent loads the last 16 messages, runs at most 4 tool rounds, sends
-a 25-second request timeout, and caps replies at 4,500 characters. Failures
-fall back to a short Thai apology and never fabricate a saved entry.
+Photos: the webhook downloads and stores the image, sniffs its real format, and
+sends JPEG/PNG/WebP as a base64 data URL to `VISION_MODEL`. The model returns up
+to five Thai food items with estimated calories and macros; the bot saves them
+as food logs (linked to the stored image) and replies with a per-item and total
+summary. HEIC photos are stored but not analyzed; the bot asks for JPG/PNG.
+Estimates are marked with a confidence level and can be corrected through the
+normal chat tools or the dashboard. Successful photo analyses reply as a LINE
+Flex card (item list, macros, total calories, and a “ดูสรุปวันนี้” button) with a
+plain-text fallback if Flex delivery fails.
 
-Text messages are sent to DeepSeek's API for inference; photos and dashboard
-data stay on the host. Photo analysis is not enabled.
+Limits: the agent loads the last 16 messages, runs at most 4 tool rounds, uses a
+25-second text timeout (45 seconds for photos), and caps replies at 4,500
+characters. Failures fall back to a short Thai apology and never fabricate a
+saved entry.
+
+Text and food photos are sent to DeepSeek's API for inference. Other dashboard
+data stays on the host.
 
 ## Security model
 
@@ -544,9 +563,8 @@ migration is verified on every run.
 - **Phase 5 — Goals and weight. ✅** Versioned goals, weight tracking, summaries.
 - **Phase 6 — Dashboard data. ✅** Overview, food log, goals, weight, and insights
   with dependency-free SVG charts.
-- **Phase 7 — Production hardening.** Monitoring, image backup automation,
-  optional LINE Login, and a vision provider decision.
+- **Phase 7 — Production hardening.** Monitoring, image backup automation, and
+  optional LINE Login.
 
-Open decision for Phase 7: which vision model reads food photos. DeepSeek is
-text-only on its public API, so the AI layer accepts a second provider without
-touching the services.
+Photo analysis now ships with `deepseek-flash`; swap `VISION_MODEL` if the model
+id changes.

@@ -13,11 +13,16 @@ import {
   ImageTooLargeError,
   StorageError,
   UnsupportedImageTypeError,
+  detectImageMime,
   saveLineImage,
 } from "../storage/images";
+import { defaultMealType } from "@/lib/date";
 import { AGENT_FALLBACK, runFoodAgent } from "../ai/agent";
 import type { ChatProvider } from "../ai/provider";
+import { analyzeFoodImage, type VisionItem } from "../ai/vision";
+import { createFoodLog } from "../food-logs";
 import type { LineClientLike } from "./client";
+import { buildFoodAnalysisCard, type FlexCard } from "./flex";
 import * as copy from "./messages";
 import { eventDedupeKey, type ParsedLineEvent } from "./webhook";
 
@@ -26,9 +31,10 @@ export type LineHandlerDeps = {
   storageDir: string;
   maxUploadBytes: number;
   ai?: ChatProvider | null;
+  vision?: ChatProvider | null;
 };
 
-type Reply = { token: string; text: string };
+type Reply = { token: string; text: string; flex?: FlexCard };
 
 type EventOutcome =
   | { handled: false }
@@ -78,8 +84,18 @@ export async function handleLineEvents(
     processed += 1;
 
     if (outcome.reply) {
+      const reply = outcome.reply;
       try {
-        await deps.client.replyText(outcome.reply.token, outcome.reply.text);
+        if (reply.flex) {
+          try {
+            await deps.client.replyFlex(reply.token, reply.flex.altText, reply.flex.contents);
+          } catch (error) {
+            console.error(`[line] flex reply failed for ${eventId}, falling back to text`, error);
+            await deps.client.replyText(reply.token, reply.text);
+          }
+        } else {
+          await deps.client.replyText(reply.token, reply.text);
+        }
       } catch (error) {
         // Conversation state is already committed; a failed reply must not make
         // LINE redeliver and duplicate the log.
@@ -182,10 +198,11 @@ async function handleImage(
 ): Promise<Reply | null> {
   await addMessage(tx, conversation.id, "user", copy.IMAGE_PLACEHOLDER);
 
-  let replyText: string;
+  let data: Buffer;
+  let relativePath: string;
   try {
-    const data = await deps.client.getMessageContent(messageId);
-    const relativePath = await saveLineImage({
+    data = await deps.client.getMessageContent(messageId);
+    relativePath = await saveLineImage({
       storageDir: deps.storageDir,
       userId: user.id,
       messageId,
@@ -193,8 +210,8 @@ async function handleImage(
       maxBytes: deps.maxUploadBytes,
     });
     console.info(`[line] stored image ${relativePath} for user ${user.id}`);
-    replyText = copy.IMAGE_RECEIVED;
   } catch (error) {
+    let replyText: string;
     if (error instanceof UnsupportedImageTypeError || error instanceof ImageTooLargeError) {
       console.warn(`[line] rejected image ${messageId}: ${error.message}`);
       replyText = copy.IMAGE_UNSUPPORTED;
@@ -205,10 +222,72 @@ async function handleImage(
       console.error(`[line] could not download image ${messageId}`, error);
       replyText = copy.IMAGE_DOWNLOAD_FAILED;
     }
+    await addMessage(tx, conversation.id, "assistant", replyText);
+    return replyFor(event, replyText);
+  }
+
+  let replyText: string;
+  let flex: FlexCard | undefined;
+  if (!deps.vision) {
+    replyText = copy.IMAGE_RECEIVED;
+  } else {
+    const mimeType = detectImageMime(data);
+    if (!mimeType || mimeType === "image/heic") {
+      replyText = copy.IMAGE_HEIC;
+    } else {
+      const items = await analyzeFoodImage(deps.vision, { data, mimeType });
+      if (items === null) {
+        replyText = copy.IMAGE_ANALYSIS_FAILED;
+      } else if (items.length === 0) {
+        replyText = copy.IMAGE_NO_FOOD;
+      } else {
+        const eatenAt = eventTime(event);
+        const mealType = defaultMealType(eatenAt);
+        for (const item of items) {
+          await createFoodLog(tx, {
+            userId: user.id,
+            foodName: item.foodName,
+            portionDescription: item.portionDescription ?? null,
+            calories: item.calories,
+            protein: item.protein,
+            carbohydrates: item.carbohydrates,
+            fat: item.fat,
+            mealType,
+            confidence: item.confidence,
+            eatenAt,
+            createdBy: "line",
+            imagePath: relativePath,
+          });
+        }
+        replyText = imageAnalysisReply(items);
+        flex = buildFoodAnalysisCard({ items, eatenAt, mealType });
+      }
+    }
   }
 
   await addMessage(tx, conversation.id, "assistant", replyText);
-  return replyFor(event, replyText);
+  return replyFor(event, replyText, flex);
+}
+
+function eventTime(event: ParsedLineEvent): Date {
+  if (typeof event.timestamp === "number" && Number.isFinite(event.timestamp)) {
+    return new Date(event.timestamp);
+  }
+  return new Date();
+}
+
+function imageAnalysisReply(items: VisionItem[]): string {
+  const lines = items.map((item) => {
+    const portion = item.portionDescription ? ` (${item.portionDescription})` : "";
+    return `• ${item.foodName}${portion} — ${Math.round(item.calories)} kcal`;
+  });
+  const total = items.reduce((sum, item) => sum + item.calories, 0);
+  return [
+    `วิเคราะห์รูปให้แล้วครับ ${items.length} รายการ`,
+    ...lines,
+    `รวมประมาณ ${Math.round(total)} kcal`,
+    "บันทึกให้แล้ว — ถ้าค่าไหนไม่ตรง พิมพ์บอกให้ผมแก้หรือลบได้เลย",
+  ].join("\n");
 }
 
 async function userContext(
@@ -319,9 +398,13 @@ async function addMessage(
   await tx.insert(messages).values({ conversationId, role, content });
 }
 
-function replyFor(event: ParsedLineEvent, text: string): Reply | null {
+function replyFor(
+  event: ParsedLineEvent,
+  text: string,
+  flex?: FlexCard,
+): Reply | null {
   if (!event.replyToken) {
     return null;
   }
-  return { token: event.replyToken, text };
+  return { token: event.replyToken, text, flex };
 }

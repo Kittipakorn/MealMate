@@ -8,6 +8,11 @@ const TEXT_LIMIT = 5000;
 
 export interface LineClientLike {
   replyText(replyToken: string, text: string): Promise<void>;
+  replyFlex(
+    replyToken: string,
+    altText: string,
+    contents: Record<string, unknown>,
+  ): Promise<void>;
   pushText(to: string, text: string): Promise<void>;
   getDisplayName(userId: string): Promise<string | null>;
   getMessageContent(messageId: string): Promise<Buffer>;
@@ -32,6 +37,16 @@ export function createLineClient(): LineClientLike {
       await client.replyMessage({
         replyToken,
         messages: [{ type: "text", text: text.slice(0, TEXT_LIMIT) }],
+      });
+    },
+
+    async replyFlex(replyToken, altText, contents) {
+      type ReplyRequest = Parameters<typeof client.replyMessage>[0];
+      await client.replyMessage({
+        replyToken,
+        messages: [
+          { type: "flex", altText, contents },
+        ] as unknown as ReplyRequest["messages"],
       });
     },
 
