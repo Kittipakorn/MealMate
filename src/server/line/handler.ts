@@ -100,8 +100,17 @@ export async function handleLineEvents(
         }
       } catch (error) {
         // Conversation state is already committed; a failed reply must not make
-        // LINE redeliver and duplicate the log.
+        // LINE redeliver and duplicate the log. Slow photo analysis can outlive
+        // the reply token, so fall back to a push message when possible.
         console.error(`[line] failed to send reply for ${eventId}`, error);
+        const userId = event.source?.type === "user" ? event.source.userId : undefined;
+        if (userId) {
+          try {
+            await deps.client.pushText(userId, reply.text);
+          } catch (pushError) {
+            console.error(`[line] push fallback failed for ${eventId}`, pushError);
+          }
+        }
       }
     }
   }

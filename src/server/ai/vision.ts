@@ -67,10 +67,27 @@ export async function analyzeFoodImage(
   ];
 
   try {
-    const completion = await provider.complete(messages, []);
-    const parsed = parseJsonObject(completion.content ?? "");
+    let completion = await provider.complete(messages, []);
+    let parsed = parseJsonObject(completion.content ?? "");
+
     if (!parsed) {
-      console.warn("[vision] model did not return a JSON object");
+      console.warn(
+        "[vision] model did not return JSON, retrying once:",
+        (completion.content ?? "").slice(0, 300),
+      );
+      completion = await provider.complete(
+        [
+          ...messages,
+          { role: "assistant", content: completion.content ?? "" },
+          { role: "user", content: "ตอบเป็น JSON object ตามรูปแบบเดิมเท่านั้น ห้ามมีข้อความอื่น และให้ basis สั้นไม่เกิน 60 ตัวอักษร" },
+        ],
+        [],
+      );
+      parsed = parseJsonObject(completion.content ?? "");
+    }
+
+    if (!parsed) {
+      console.warn("[vision] model still did not return a JSON object");
       return null;
     }
 

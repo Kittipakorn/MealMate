@@ -14,11 +14,18 @@ export async function GET() {
     database = "error";
   }
 
+  const env = getEnv();
+
   return NextResponse.json(
     {
       status: database === "ok" ? "ok" : "degraded",
       database,
-      version: getEnv().APP_VERSION,
+      version: env.APP_VERSION,
+      ai: {
+        configured: Boolean(env.DEEPSEEK_API_KEY),
+        textModel: env.DEEPSEEK_MODEL,
+        visionModel: env.VISION_MODEL,
+      },
       time: new Date().toISOString(),
     },
     { status: database === "ok" ? 200 : 503 },

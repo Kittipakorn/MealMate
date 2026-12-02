@@ -52,6 +52,7 @@ class DeepSeekProvider implements ChatProvider {
     private readonly baseUrl: string,
     private readonly model: string,
     private readonly timeoutMs: number,
+    private readonly maxTokens: number = 900,
   ) {}
 
   async complete(messages: ChatMessage[], tools: ToolSpec[]): Promise<ChatCompletion> {
@@ -69,20 +70,24 @@ class DeepSeekProvider implements ChatProvider {
           messages,
           ...(tools.length > 0 ? { tools, tool_choice: "auto" } : {}),
           temperature: 0.2,
-          max_tokens: 900,
+          max_tokens: this.maxTokens,
         }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (error) {
       throw new AiProviderError(
-        `AI request failed: ${error instanceof Error ? error.message : "unknown error"}`,
+        `AI request failed (${this.model}): ${
+          error instanceof Error ? error.message : "unknown error"
+        }`,
       );
     }
 
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
       throw new AiProviderError(
-        `AI provider returned ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`,
+        `AI provider returned ${response.status} (${this.model})${
+          detail ? `: ${detail.slice(0, 300)}` : ""
+        }`,
       );
     }
 
@@ -101,7 +106,7 @@ class DeepSeekProvider implements ChatProvider {
 
     const message = data?.choices?.[0]?.message;
     if (!message) {
-      throw new AiProviderError("AI provider returned an empty response");
+      throw new AiProviderError(`AI provider returned an empty response (${this.model})`);
     }
 
     const toolCalls: ToolCall[] = [];
@@ -137,19 +142,52 @@ export function createChatProvider(): ChatProvider | null {
   );
 }
 
+export class FallbackChatProvider implements ChatProvider {
+  constructor(private readonly providers: ChatProvider[]) {}
+
+  async complete(messages: ChatMessage[], tools: ToolSpec[]): Promise<ChatCompletion> {
+    let lastError: unknown;
+    for (const provider of this.providers) {
+      try {
+        return await provider.complete(messages, tools);
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : "unknown error";
+        console.warn(`[ai] model attempt failed: ${message}`);
+        // Only retry on model/validation errors; a timeout would just double the wait.
+        if (!/\b(400|404|422)\b/.test(message)) {
+          throw error;
+        }
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new AiProviderError("no AI provider could complete the request");
+  }
+}
+
 /**
  * Vision requests use the same key and base URL, but a multimodal model.
- * DeepSeek's 2026 `deepseek-flash` accepts OpenAI-style image_url parts.
+ * If VISION_MODEL is wrong or retired, we retry once with DEEPSEEK_MODEL so a
+ * model-id change does not silently disable photo analysis.
  */
 export function createVisionProvider(): ChatProvider | null {
   const env = getEnv();
-  if (!env.DEEPSEEK_API_KEY || !env.VISION_MODEL) {
+  if (!env.DEEPSEEK_API_KEY) {
     return null;
   }
-  return new DeepSeekProvider(
-    env.DEEPSEEK_API_KEY,
-    env.DEEPSEEK_BASE_URL,
-    env.VISION_MODEL,
-    env.VISION_TIMEOUT_MS,
+  const models = [...new Set([env.VISION_MODEL, env.DEEPSEEK_MODEL].filter(Boolean))];
+  return new FallbackChatProvider(
+    models.map(
+      (model) =>
+        new DeepSeekProvider(
+          env.DEEPSEEK_API_KEY,
+          env.DEEPSEEK_BASE_URL,
+          model,
+          env.VISION_TIMEOUT_MS,
+          // JSON with up to five items plus reasoning needs more room than chat.
+          1600,
+        ),
+    ),
   );
 }

@@ -18,9 +18,14 @@ import { createTestDatabase, type TestDatabase } from "./helpers/database";
 class FakeLineClient implements LineClientLike {
   replies: string[] = [];
   flexes: Array<{ altText: string; contents: Record<string, unknown> }> = [];
+  pushes: Array<{ to: string; text: string }> = [];
+  failReplies = false;
   image = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02, 0x03]);
 
   async replyText(_token: string, text: string): Promise<void> {
+    if (this.failReplies) {
+      throw new Error("reply token expired");
+    }
     this.replies.push(text);
   }
 
@@ -32,7 +37,9 @@ class FakeLineClient implements LineClientLike {
     this.flexes.push({ altText, contents });
   }
 
-  async pushText(): Promise<void> {}
+  async pushText(to: string, text: string): Promise<void> {
+    this.pushes.push({ to, text });
+  }
 
   async getDisplayName(): Promise<string | null> {
     return "สมชาย";
@@ -170,5 +177,15 @@ describe("LINE image analysis", () => {
     expect(processed).toBe(1);
     expect(await db.select().from(foodLogs)).toHaveLength(0);
     expect(client.replies).toEqual([copy.IMAGE_RECEIVED]);
+  });
+
+  it("pushes the reply when the reply token has expired", async () => {
+    client.failReplies = true;
+
+    const processed = await run(imageEvent(), null);
+
+    expect(processed).toBe(1);
+    expect(client.replies).toHaveLength(0);
+    expect(client.pushes).toEqual([{ to: "U-VISION", text: copy.IMAGE_RECEIVED }]);
   });
 });

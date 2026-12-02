@@ -48,7 +48,7 @@ There is no Python service and no separate API container.
 - Docker Compose: app, PostgreSQL (data bind-mounted to the host), and backup;
   cloudflared runs on the host and points at the published loopback port.
 - Nightly `pg_dump` with verification, retention, and documented restore.
-- 61 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
+- 67 Vitest tests covering auth, webhook parsing, dedupe, storage, the LINE
   handler, the allowlist, image analysis and downscaling, LINE text formatting,
   Flex cards, DeepSeek Search, and the AI agent/tools against a real
   Postgres-compatible engine.
@@ -331,7 +331,7 @@ A named-tunnel example is at `infrastructure/cloudflared/config.example.yml`.
 | `DEEPSEEK_API_KEY` | Enables the AI agent; empty keeps static replies. |
 | `DEEPSEEK_BASE_URL` | OpenAI-compatible endpoint, default `https://api.deepseek.com`. |
 | `DEEPSEEK_MODEL` | Text agent model, default `deepseek-flash`. |
-| `VISION_MODEL` | Multimodal model for food photos, default `deepseek-flash`. |
+| `VISION_MODEL` | Multimodal model for food photos, default `deepseek-flash`; falls back to `DEEPSEEK_MODEL` if the provider rejects the model id. |
 | `AI_TIMEOUT_MS` | Per-request timeout for the text agent and DeepSeek Search, default 25000. |
 | `VISION_TIMEOUT_MS` | Per-request timeout for photo analysis, default 45000. |
 | `STORAGE_DIR` | Image root. Compose fixes it at `/data`; only relevant outside Docker. |
@@ -400,8 +400,11 @@ AI_TIMEOUT_MS=25000
 ```
 
 `deepseek-flash` (V4.1-Flash) accepts `image_url` parts, so the same key powers
-text and photo analysis. Set `VISION_MODEL` to a different multimodal model if
-DeepSeek changes IDs again.
+text and photo analysis. If the provider rejects `VISION_MODEL` with a 400/404/422
+(model renamed or unavailable), the bot retries the same photo once with
+`DEEPSEEK_MODEL`; timeouts are not retried, so a slow request is never doubled.
+The startup log and `/api/v1/health` show which model ids are active, which makes
+a stale image or wrong `.env` visible without reading through replies.
 
 Leave `DEEPSEEK_API_KEY` empty to keep the bot on static replies; the dashboard
 shows a small setup notice and nothing else changes. In Docker these variables
@@ -443,6 +446,20 @@ Estimates are marked with a confidence level and can be corrected through the
 normal chat tools or the dashboard. Successful photo analyses reply as a LINE
 Flex card (item list, macros, total calories, and a “ดูสรุปวันนี้” button) with a
 plain-text fallback if Flex delivery fails.
+
+If a photo reply says it could not analyze the image, the reason is in the
+container logs — the model id is included in every provider error, and a prose
+reply is logged before one JSON retry:
+
+```bash
+docker logs mealmate-app-1 --tail=100 | grep -E '\[vision\]|\[ai\]|\[mealmate\]'
+curl -s https://mealmate.kittipakorn.com/api/v1/health
+```
+
+`/api/v1/health` reports the running `version` and the active `textModel` /
+`visionModel`, so you can tell a stale image from a wrong `.env` immediately.
+After editing `.env`, run `make deploy` (or `make restart`); `docker compose up`
+does not reload changed environment variables into a running container.
 
 “สรุปวันนี้”, “สรุปการกินวันนี้”, and similar fixed phrases skip the model and
 render a summary Flex card directly from the database (calories vs goal, macro
@@ -565,7 +582,7 @@ images back.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | public | DB-backed health check (503 when degraded). |
+| `GET` | `/api/v1/health` | public | DB-backed health check (503 when degraded) plus AI model ids. |
 | `POST` | `/webhook` | LINE signature | Receive LINE events (register this URL in LINE). |
 | `POST` | `/api/v1/line/webhook` | LINE signature | Versioned alias of `/webhook`. |
 | `POST` | `/api/auth/login` | public | Exchange the passcode for a session cookie. |

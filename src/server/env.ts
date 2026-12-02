@@ -21,7 +21,7 @@ const envSchema = z.object({
   STORAGE_DIR: z.string().default("./storage"),
   IMAGE_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
-  APP_VERSION: z.string().default("0.4.0"),
+  APP_VERSION: z.string().default("0.4.1"),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -105,6 +105,10 @@ export async function assertStartupConfig(): Promise<void> {
   if (!aiConfigured()) {
     console.warn(
       "[mealmate] DEEPSEEK_API_KEY is missing — LINE text messages use static replies",
+    );
+  } else {
+    console.info(
+      `[mealmate] AI models — text: ${env.DEEPSEEK_MODEL}, vision: ${env.VISION_MODEL} (${env.DEEPSEEK_BASE_URL})`,
     );
   }
 
